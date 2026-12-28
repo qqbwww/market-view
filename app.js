@@ -4,7 +4,8 @@ const bytes = value => Uint8Array.from(atob(value),c=>c.charCodeAt(0));
 let key;
 // Keep the access key in the URL fragment; browsers do not send it to the host.
 async function unlock() {
-  const hash=location.hash.slice(1);
+  let hash=location.hash.slice(1);
+  try { if(!hash)hash=localStorage.getItem('watch-access')||''; }catch{}
   if(!/^[0-9a-f]{64}$/.test(hash)) throw Error('请从飞书「红利观察台」群打开专属链接。');
   key=await crypto.subtle.importKey('raw',Uint8Array.from(hash.match(/../g),s=>parseInt(s,16)),{name:'AES-GCM'},false,['decrypt']);
 }
@@ -13,6 +14,7 @@ async function snapshot() {
   if(!r.ok) throw Error('云端快照暂时不可用，请稍后刷新。');
   const data=await r.json();
   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(data.iv)},key,bytes(data.data));
+  try{if(location.hash)localStorage.setItem('watch-access',location.hash.slice(1));}catch{}
   return JSON.parse(new TextDecoder().decode(plain));
 }
 function show(data) {
