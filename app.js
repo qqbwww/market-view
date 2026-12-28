@@ -28,6 +28,18 @@ function show(data) {
     row.append(title,price,text('td',s.target.toFixed(2)),gap);el('rows').append(row);
   }
   const r=data.rotation, s=data.rows.find(s=>s.code==='sh515450');
+  const panel=el('tiers'), plan=data.south;
+  panel.replaceChildren();
+  if(plan){
+    const dd=Math.max(0,100*(1-s.price/plan.peak));
+    panel.append(text('strong','当前回撤 '+dd.toFixed(2)+'%'),text('p','剩余现金预算 '+plan.cash.toLocaleString('zh-CN',{minimumFractionDigits:2})+' 元'));
+    const reached=plan.levels.filter(x=>s.price<=x.price);
+    const next=plan.levels.find(x=>x.percent>Math.max(plan.notified,...reached.map(y=>y.percent)));
+    if(reached.length)panel.append(text('p','当前报价已达 '+reached[reached.length-1].percent+'% 档'));
+    panel.append(text('p',plan.cash===0?'本轮现金已用完':next?'下一档 '+next.percent+'% · '+next.price.toFixed(3)+' 元 · 参考金额 '+Math.min(plan.cash,next.amount).toLocaleString('zh-CN')+' 元':'本轮已达最深档'),
+      text('small','120 日高点 '+plan.peak.toFixed(3)+' 元（按 '+plan.date+' 行情日计算）；目标 ETF 报价 '+s.stamp.slice(5,16).replace('T',' ')+'。仅本地确认实际买入后扣款。'));
+    if(s.stamp.slice(0,10)!==plan.date)panel.append(text('small',' 新交易日基准待云端更新，当前为估算。'));
+  }else panel.append(text('p','等待有效回撤及预算快照。'));
   el('rotation').replaceChildren(text('p','南方目标 ETF　'+s.price.toFixed(3)+' 元 · '+s.stamp.slice(0,16).replace('T',' ')));
   if(r) el('rotation').append(text('p','云端参考价 ≤ '+r.trigger_price.toFixed(3)+' 元（行情日 '+r.quote_date+'，此前 120 日高点回撤 5%）'),
     text('p','截至 '+r.date+' 的近20日收益：富国 '+r.fg.toFixed(2)+'%，南方 '+r.south.toFixed(2)+'%。复核还需富国同期收益不低于南方。'));
