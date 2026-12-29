@@ -97,6 +97,40 @@ function showFunding(f, updated) {
     text('small','富国持仓参考 ' + money(f.rotation.holding_cents) + '（' + f.rotation.holding_date + ' 截图）。可用额仅计已确认余额；现有分档提醒使用备用现金。账面快照 ' + displayTime(updated)));
 }
 
+function dividendRow(basis) {
+  const row = document.createElement('tr');
+  const cell = document.createElement('td');
+  cell.colSpan = 4;
+  cell.className = 'dividend-basis';
+  row.append(cell);
+  if (!basis) {
+    cell.textContent = '分红依据待同步';
+    return row;
+  }
+  cell.append(text('strong', basis.year + ' 年度 · 每股含税现金分红 ' + basis.amount + ' 元'),
+    text('p', '目标股息率 ' + basis.yield_pct + '%　·　' + basis.amount + ' ÷ ' + basis.yield_pct + '% → ' + basis.price + ' 元'));
+  if (basis.plan) {
+    const p = basis.plan;
+    const flag = text('p', '待复核 · ' + p.period + ' 报告期 · ' + p.stage +
+      (p.amount === null ? '，每股金额待披露' : '，本期每股 ' + p.amount + ' 元') +
+      (p.notice ? '（公告 ' + p.notice + '）' : ''));
+    flag.className = 'warn';
+    cell.append(flag);
+  }
+  cell.append(text('small', (basis.unavailable ? '本次查询失败' : basis.plan ? '新方案尚未纳入复核价' : '本次查询未见新方案') +
+    (basis.checked ? ' · 上次查得数据 ' + displayTime(basis.checked) : '')));
+  const sources = [[basis.source, basis.interim_source ? '末期公告' : '基准公告'],[basis.interim_source,'中期公告'],[basis.plan_url,'分红记录']];
+  for (const [url, label] of sources) {
+    if (!url) continue;
+    const link = text('a',label);
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    cell.append(link);
+  }
+  return row;
+}
+
 function show(data) {
   el('rows').replaceChildren();
   for(const s of data.rows.filter(s=>s.target!==null)){
@@ -105,7 +139,7 @@ function show(data) {
     const price=text('td',s.price.toFixed(2));price.append(text('small',s.stamp.slice(5,16).replace('T',' ')));
     const gap=text('td',s.price<=s.target?'已达价':((1-s.target/s.price)*100).toFixed(1)+'%');
     if(s.price<=s.target)gap.className='hit';
-    row.append(title,price,text('td',s.target.toFixed(2)),gap);el('rows').append(row);
+    row.append(title,price,text('td',s.target.toFixed(2)),gap);el('rows').append(row, dividendRow(data.dividends?.[s.code]));
   }
   const r=data.rotation, s=data.rows.find(s=>s.code==='sh515450');
   const panel=el('tiers'), plan=data.south;
