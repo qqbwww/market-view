@@ -161,26 +161,106 @@ function show(data) {
   el('events').replaceChildren(...data.events.map(e=>{const n=text('li',e.message);n.prepend(text('small',e.at.slice(0,19).replace('T',' ')+'　'));return n;}));
   el('content').hidden=false;
 }
-async function refresh(){
-  const btn=el('reload');btn.disabled=true;
-  try{
-    const data=await snapshot();show(data);
-    let count=0;try {
-      const resp=await fetch('https://qt.gtimg.cn/q='+data.rows.map(s=>s.code).join(',')+'&t='+Date.now(),{signal:AbortSignal.timeout(5500),referrerPolicy:'no-referrer'});
-      if(!resp.ok)throw Error();
-      const raw=new TextDecoder('gb18030').decode(await resp.arrayBuffer());
-      for(const m of raw.matchAll(/v_(\w+)="([^"]*)"/g)){
-        const s=data.rows.find(s=>s.code===m[1]), f=m[2].split('~');
-        if(!s||f[2]!==s.code.slice(2)||!/^\d{14}$/.test(f[30])||!(Number(f[3])>0))continue;
-        const stamp=f[30].replace(/(....)(..)(..)(..)(..)(..)/,'$1-$2-$3T$4:$5:$6+08:00');
-        if(Date.parse(stamp)<Date.parse(s.stamp))continue;
-        s.price=Number(f[3]);s.stamp=stamp;count++;
-      }
-      show(data);
-    }catch{}
-    el('status').textContent=(count===data.rows.length?'行情已刷新':count?'部分行情使用快照':'行情源暂不可用，显示云端快照')+' · 云端快照 '+data.updated.slice(0,16).replace('T',' ');
-  }catch{el('status').textContent='无法加载或解密最新快照，请检查网络并从飞书专属入口重试。';}
-  finally{btn.disabled=false;}
+let lastView;
+
+function keepNewer(data, previous) {
+  if (!previous) return;
+  for (const row of data.rows) {
+    const old = previous.rows.find(item => item.code === row.code);
+    if (old && old.stamp > row.stamp) Object.assign(row, {price:old.price, stamp:old.stamp});
+    const basis = data.dividends?.[row.code], prior = previous.dividends?.[row.code];
+    if (basis && prior && basis.year === prior.year && basis.amount === prior.amount && prior.checked > (basis.checked || '')) {
+      basis.checked = prior.checked;
+      basis.plan = prior.plan;
+    }
+  }
+}
+
+const requestOptions = () => ({cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(8000)});
+const chinaStamp = () => new Date(Date.now()+8*3600000).toISOString().slice(0,19)+'+08:00';
+
+async function pullQuotes(data) {
+  const resp = await fetch('https://qt.gtimg.cn/q='+data.rows.map(s=>s.code).join(',')+'&t='+Date.now(), requestOptions());
+  if (!resp.ok) throw Error();
+  const raw = new TextDecoder('gb18030').decode(await resp.arrayBuffer());
+  const received = new Set();
+  for (const match of raw.matchAll(/v_(\w+)="([^"]*)"/g)) {
+    const row = data.rows.find(s=>s.code===match[1]), fields=match[2].split('~');
+    const price = Number(fields[3]);
+    if (!row || fields[2]!==row.code.slice(2) || !/^\d{14}$/.test(fields[30]) || !Number.isFinite(price) || price<=0) continue;
+    const stamp = fields[30].replace(/(....)(..)(..)(..)(..)(..)/,'$1-$2-$3T$4:$5:$6+08:00');
+    if (!Number.isFinite(Date.parse(stamp)) || Date.parse(stamp)>Date.now()+90000 || stamp<row.stamp) continue;
+    Object.assign(row,{price,stamp});
+    received.add(row.code);
+  }
+  return received.size;
+}
+
+async function pullDividends(data) {
+  const bases = Object.entries(data.dividends || {});
+  if (!bases.length) return 0;
+  const symbols = bases.map(([symbol])=>'"'+symbol.slice(2)+'"').join(',');
+  const year = Math.min(...bases.map(([,b])=>b.year));
+  const params = new URLSearchParams({reportName:'RPT_SHAREBONUS_DET',
+    columns:'SECURITY_CODE,REPORT_DATE,PRETAX_BONUS_RMB,ASSIGN_PROGRESS,NOTICE_DATE,PLAN_NOTICE_DATE',
+    filter:'(SECURITY_CODE in ('+symbols+'))(REPORT_DATE>=\''+year+'-01-01\')',pageSize:'500',_t:String(Date.now())});
+  const response = await fetch('https://datacenter-web.eastmoney.com/api/data/v1/get?'+params,requestOptions());
+  if (!response.ok) throw Error();
+  const {result} = await response.json();
+  if (!Array.isArray(result?.data) || Number(result.pages)!==1) throw Error();
+  let count = 0;
+  for (const [symbol,basis] of bases) {
+    const records = result.data.filter(r=>r.SECURITY_CODE===symbol.slice(2));
+    const annual = records.filter(r=>Number(r.REPORT_DATE.slice(0,4))===basis.year);
+    if (!annual.some(r=>r.REPORT_DATE.slice(5,10)==='12-31')) continue;
+    const revised = Math.abs(annual.reduce((sum,r)=>sum+Number(r.PRETAX_BONUS_RMB || 0)/10,0)-Number(basis.amount))>1e-8;
+    const plans = records.filter(r=>Number(r.REPORT_DATE.slice(0,4))>basis.year || (revised && annual.includes(r)));
+    const order = p=>p.period+' '+p.notice;
+    for (const r of plans) {
+      const plan = {period:r.REPORT_DATE.slice(0,10),stage:r.ASSIGN_PROGRESS,
+        notice:(r.NOTICE_DATE || r.PLAN_NOTICE_DATE || '').slice(0,10),
+        amount:r.PRETAX_BONUS_RMB==null ? null : String(Number((Number(r.PRETAX_BONUS_RMB)/10).toFixed(8)))};
+      if (!basis.plan || order(plan)>=order(basis.plan)) basis.plan=plan;
+    }
+    basis.checked=chinaStamp();
+    basis.unavailable=false;
+    count++;
+  }
+  return count;
+}
+
+async function refresh(manual=false) {
+  const btn=el('reload');
+  if (btn.disabled) return;
+  btn.disabled=true;
+  btn.textContent='刷新中…';
+  const status=el('status');
+  status.textContent='正在读取云端快照和行情…';
+  try {
+    let data, snapshotOK=true;
+    try {
+      data=await snapshot();
+      keepNewer(data,lastView);
+    } catch {
+      if (!lastView) throw Error();
+      data=lastView;
+      snapshotOK=false;
+    }
+    show(data);
+    const [quotes,plans]=await Promise.allSettled([pullQuotes(data),manual ? pullDividends(data) : null]);
+    lastView=data;
+    show(data);
+    const counts = ['行情 '+(quotes.value || 0)+'/'+data.rows.length];
+    if (manual) counts.push('分红记录 '+(plans.value || 0)+'/'+Object.keys(data.dividends || {}).length);
+    status.textContent='北京时间 '+chinaStamp().slice(11,19)+' 查询完成 · '+counts.join('，')+
+      ' 项取得数据。未取到的项目沿用上次数据。账本、基金净值及筛选记录来自'+
+      (snapshotOK?'云端快照 ':'上次快照 ')+displayTime(data.updated)+'。';
+  } catch {
+    status.textContent='快照加载失败，请从飞书专属入口打开后重试。';
+  } finally {
+    btn.disabled=false;
+    btn.textContent='立即刷新数据';
+  }
 }
 const estimate = el('estimate');
 estimate.onsubmit = event => event.preventDefault();
@@ -189,4 +269,4 @@ estimate.oninput = () => {
   el('net').textContent = estimate.checkValidity() && gross > fee + entry
     ? '预计转入净额 ' + money(gross-fee-entry) : '请核对本批金额与费用。';
 };
-unlock().then(()=>{el('reload').hidden=false;el('reload').onclick=refresh;refresh();setInterval(()=>{if(!document.hidden&&!el('reload').disabled)refresh();},60000);}).catch(e=>el('status').textContent=e.message);
+unlock().then(()=>{el('reload').hidden=false;el('reload').onclick=()=>refresh(true);refresh();setInterval(()=>{if(!document.hidden&&!el('reload').disabled)refresh();},60000);}).catch(e=>el('status').textContent=e.message);
