@@ -17,6 +17,86 @@ async function snapshot() {
   try{if(location.hash)localStorage.setItem('watch-access',location.hash.slice(1));}catch{}
   return JSON.parse(new TextDecoder().decode(plain));
 }
+const money = cents => (cents / 100).toLocaleString('zh-CN', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' 元';
+const displayTime = stamp => stamp.slice(0, 19).replace('T', ' ');
+const checks = {rotation:'富国换南方', tiers:'南方分档', stocks:'个股'};
+
+function showToday(data, instant = new Date()) {
+  const china = new Date(instant.getTime() + 8 * 3600000);
+  const day = china.toISOString().slice(0, 10);
+  const minute = china.getUTCHours() * 60 + china.getUTCMinutes();
+  const current = data.session?.date === day ? data.session : null;
+  const done = Object.keys(checks).filter(id => current?.completed?.[id]).length;
+  const messages = data.events.filter(e => e.at.slice(0, 10) === day).length;
+  const hasQuote = data.rows.some(r => r.stamp.slice(0, 10) === day);
+  const known = data.calendar?.date === day;
+  const closed = [0,6].includes(china.getUTCDay()) || (known && !data.calendar.open);
+  let title;
+  if (done === 3) title = '3 项已完成 · ' + (messages ? '飞书已接受 ' + messages + ' 条提醒' : '无新提醒');
+  else if (closed) title = '今日休市';
+  else if (minute < 885) title = '等待 14:45 筛选';
+  else if (minute < 895) title = '筛选窗口内 · 已收到 ' + done + '/3 项回执';
+  else title = done ? '筛选回执不完整 · ' + done + '/3 项完成' : '缺少今日筛选回执';
+  const heading = text('strong', title);
+  if (!closed && minute >= 895 && done < 3) heading.className = 'warn';
+  const panel = el('today');
+  panel.replaceChildren(heading, text('p', day + ' · 北京时间'));
+  if (!closed && !known && !hasQuote) panel.append(text('small','今日开市状态待核实，休市日无需筛选。'));
+  if (!closed) {
+    const list = document.createElement('ul');
+    for (const [id, name] of Object.entries(checks)) {
+      const item = current?.completed?.[id];
+      const state = item ? item.end.slice(11,19) + ' 完成' : current?.failed?.[id] ? '未完成' : '暂无当日回执';
+      list.append(text('li', name + '　' + state));
+    }
+    panel.append(list);
+  }
+  if (messages && done < 3) panel.append(text('p','今日飞书已接受 ' + messages + ' 条提醒。'));
+  if (!current && data.session) panel.append(text('small','上次回执日期 ' + data.session.date));
+}
+
+function showRotation(r, quote) {
+  const panel = el('rotation');
+  panel.replaceChildren(text('small','富国 100032 → 南方 008163 · 场内价格参考 515450'));
+  if (!r || !quote) {
+    panel.append(text('p','行情或同期净值缺失，暂无法复核。'));
+    return;
+  }
+  const aligned = quote.stamp.slice(0,10) === r.quote_date;
+  const target = r.trigger_price;
+  const dd = Math.max(0, 100 * (1 - quote.price / (target / 0.95)));
+  const spread = r.fg - r.south;
+  const pricePass = dd + 1e-9 >= 5;
+  const unmet = [];
+  if (!pricePass) unmet.push('南方回撤不足 5%');
+  if (spread < 0) unmet.push('富国同期收益落后');
+  panel.append(text('p', !aligned ? '行情与云端基准跨日，等待基准更新' :
+    unmet.length ? '待满足 · ' + unmet.join('、') : '两项均已达到，可复核本批费用及到账日'),
+    text('p','目标 ETF 报 ' + quote.price.toFixed(3) + ' 元，回撤' + (aligned ? ' ' : '估算 ') + dd.toFixed(2) + '%。复核价 ≤ ' + target.toFixed(4) + ' 元，' +
+      (pricePass ? '已达价。' : '还需下跌 ' + (quote.price-target).toFixed(4) + ' 元。')),
+    text('small','报价 ' + displayTime(quote.stamp) + ' · 120 日高点基准对应行情日 ' + r.quote_date),
+    text('p','近 20 个交易日收益：富国 ' + r.fg.toFixed(2) + '%，南方 ' + r.south.toFixed(2) + '%。富国' +
+      (spread >= 0 ? '领先或持平，差值 ' : '还差 ') + Math.abs(spread).toFixed(2) + ' 个百分点。'),
+    text('small','净值截至 ' + r.date + '。此卡按所示数据复核，正式筛选结果见今日回执。'));
+}
+
+function showFunding(f, updated) {
+  const panel = el('funding');
+  panel.replaceChildren();
+  if (!f) {
+    panel.append(text('p','资金分账待同步。'));
+    return;
+  }
+  const cash = f.cash_remaining_cents;
+  const available = fund => fund.received_cents - fund.spent_cents;
+  const total = cash === null ? null : cash + available(f.bond) + available(f.rotation);
+  panel.append(text('strong',total === null ? '现金余额待同步' : '已确认可用 ' + money(total)),
+    text('p','备用现金 · 计划 ' + money(f.cash_plan_cents) + (cash === null ? '，余额待核实' : '，已用 ' + money(f.cash_plan_cents-cash) + '，剩余 ' + money(cash))),
+    text('p','拟转债基 · 计划 ' + money(f.bond.planned_cents) + '，已登记到账 ' + money(f.bond.received_cents) + '，可用 ' + money(available(f.bond))),
+    text('p','富国换仓款 · 已登记到账 ' + money(f.rotation.received_cents) + '，可用 ' + money(available(f.rotation))),
+    text('small','富国持仓参考 ' + money(f.rotation.holding_cents) + '（' + f.rotation.holding_date + ' 截图）。可用额仅计已确认余额；现有分档提醒使用备用现金。账面快照 ' + displayTime(updated)));
+}
+
 function show(data) {
   el('rows').replaceChildren();
   for(const s of data.rows.filter(s=>s.target!==null)){
@@ -40,16 +120,9 @@ function show(data) {
       text('small','120 日高点 '+plan.peak.toFixed(3)+' 元（按 '+plan.date+' 行情日计算）；目标 ETF 报价 '+s.stamp.slice(5,16).replace('T',' ')+'。仅本地确认实际买入后扣款。'));
     if(s.stamp.slice(0,10)!==plan.date)panel.append(text('small',' 新交易日基准待云端更新，当前为估算。'));
   }else panel.append(text('p','等待有效回撤及预算快照。'));
-  el('rotation').replaceChildren(text('p','南方目标 ETF　'+s.price.toFixed(3)+' 元 · '+s.stamp.slice(0,16).replace('T',' ')));
-  if(r) el('rotation').append(text('p','云端参考价 ≤ '+r.trigger_price.toFixed(3)+' 元（行情日 '+r.quote_date+'，此前 120 日高点回撤 5%）'),
-    text('p','截至 '+r.date+' 的近20日收益：富国 '+r.fg.toFixed(2)+'%，南方 '+r.south.toFixed(2)+'%。复核还需富国同期收益不低于南方。'));
-  else el('rotation').append(text('p','本次换仓数据缺失，等待有效净值。'));
-  const receipt = data.session;
-  const checks = {stocks:'个股', tiers:'南方分档', rotation:'富国换南方'};
-  el('sessionReceipt').textContent = receipt ? receipt.date + '　' + Object.entries(checks).map(([id, label]) => {
-    const completed = receipt.completed[id];
-    return label + ' ' + (completed ? completed.end.slice(11,19) + ' 完成' : receipt.failed?.[id] ? '未完成' : '待核实');
-  }).join(' · ') : '暂无正式筛选回执。';
+  showToday(data);
+  showRotation(r,s);
+  showFunding(data.funding,data.updated);
   el('historyNote').textContent=data.events.length?'仅列飞书接口已接受的策略提醒。':'从本页上线起，暂无已发送的策略提醒。';
   el('events').replaceChildren(...data.events.map(e=>{const n=text('li',e.message);n.prepend(text('small',e.at.slice(0,19).replace('T',' ')+'　'));return n;}));
   el('content').hidden=false;
@@ -75,4 +148,11 @@ async function refresh(){
   }catch{el('status').textContent='无法加载或解密最新快照，请检查网络并从飞书专属入口重试。';}
   finally{btn.disabled=false;}
 }
+const estimate = el('estimate');
+estimate.onsubmit = event => event.preventDefault();
+estimate.oninput = () => {
+  const [gross,fee,entry] = ['gross','fee','entry'].map(name => Math.round(100 * estimate.elements[name].valueAsNumber));
+  el('net').textContent = estimate.checkValidity() && gross > fee + entry
+    ? '预计转入净额 ' + money(gross-fee-entry) : '请核对本批金额与费用。';
+};
 unlock().then(()=>{el('reload').hidden=false;el('reload').onclick=refresh;refresh();setInterval(()=>{if(!document.hidden&&!el('reload').disabled)refresh();},60000);}).catch(e=>el('status').textContent=e.message);
