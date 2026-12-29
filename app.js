@@ -44,6 +44,12 @@ function show(data) {
   if(r) el('rotation').append(text('p','云端参考价 ≤ '+r.trigger_price.toFixed(3)+' 元（行情日 '+r.quote_date+'，此前 120 日高点回撤 5%）'),
     text('p','截至 '+r.date+' 的近20日收益：富国 '+r.fg.toFixed(2)+'%，南方 '+r.south.toFixed(2)+'%。复核还需富国同期收益不低于南方。'));
   else el('rotation').append(text('p','本次换仓数据缺失，等待有效净值。'));
+  const receipt = data.session;
+  const checks = {stocks:'个股', tiers:'南方分档', rotation:'富国换南方'};
+  el('sessionReceipt').textContent = receipt ? receipt.date + '　' + Object.entries(checks).map(([id, label]) => {
+    const completed = receipt.completed[id];
+    return label + ' ' + (completed ? completed.end.slice(11,19) + ' 完成' : receipt.failed?.[id] ? '未完成' : '待核实');
+  }).join(' · ') : '暂无正式筛选回执。';
   el('historyNote').textContent=data.events.length?'仅列飞书接口已接受的策略提醒。':'从本页上线起，暂无已发送的策略提醒。';
   el('events').replaceChildren(...data.events.map(e=>{const n=text('li',e.message);n.prepend(text('small',e.at.slice(0,19).replace('T',' ')+'　'));return n;}));
   el('content').hidden=false;
