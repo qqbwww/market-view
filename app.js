@@ -55,9 +55,10 @@ function showToday(data, instant = new Date()) {
   if (!current && data.session) panel.append(text('small','上次回执日期 ' + data.session.date));
 }
 
-function showRotation(r, quote) {
+function showRotation(r, quote, manual) {
   const panel = el('rotation');
   panel.replaceChildren(text('small','富国 100032 → 南方 008163 · 场内价格参考 515450'));
+  if (manual) { showManualReview(panel,manual,quote); return; }
   if (!r || !quote) {
     panel.append(text('p','行情或同期净值缺失，暂无法复核。'));
     return;
@@ -155,7 +156,7 @@ function show(data) {
     if(s.stamp.slice(0,10)!==plan.date)panel.append(text('small',' 新交易日基准待云端更新，当前为估算。'));
   }else panel.append(text('p','等待有效回撤及预算快照。'));
   showToday(data);
-  showRotation(r,s);
+  showRotation(r,s,data.manualReview);
   showFunding(data.funding,data.updated);
   el('historyNote').textContent=data.events.length?'仅列飞书接口已接受的策略提醒。':'从本页上线起，暂无已发送的策略提醒。';
   el('events').replaceChildren(...data.events.map(e=>{const n=text('li',e.message);n.prepend(text('small',e.at.slice(0,19).replace('T',' ')+'　'));return n;}));
@@ -165,6 +166,7 @@ let lastView;
 
 function keepNewer(data, previous) {
   if (!previous) return;
+  if (previous.manualReview && (!data.rotation || previous.manualReview.checked>=data.updated)) data.manualReview=previous.manualReview;
   for (const row of data.rows) {
     const old = previous.rows.find(item => item.code === row.code);
     if (old && old.stamp > row.stamp) Object.assign(row, {price:old.price, stamp:old.stamp});
@@ -190,10 +192,10 @@ async function pullQuotes(data) {
     if (!row || fields[2]!==row.code.slice(2) || !/^\d{14}$/.test(fields[30]) || !Number.isFinite(price) || price<=0) continue;
     const stamp = fields[30].replace(/(....)(..)(..)(..)(..)(..)/,'$1-$2-$3T$4:$5:$6+08:00');
     if (!Number.isFinite(Date.parse(stamp)) || Date.parse(stamp)>Date.now()+90000 || stamp<row.stamp) continue;
-    Object.assign(row,{price,stamp});
+    Object.assign(row,{price,stamp,previousClose:Number(fields[4])});
     received.add(row.code);
   }
-  return received.size;
+  return received;
 }
 
 async function pullDividends(data) {
@@ -247,13 +249,17 @@ async function refresh(manual=false) {
       snapshotOK=false;
     }
     show(data);
-    const [quotes,plans]=await Promise.allSettled([pullQuotes(data),manual ? pullDividends(data) : null]);
+    const quoteRequest=pullQuotes(data);
+    const [quotes,plans,review]=await Promise.allSettled([quoteRequest,manual ? pullDividends(data) : null,
+      manual ? manualReview(data,quoteRequest) : null]);
+    if (manual) data.manualReview=review.value || {checked:chinaStamp()};
     lastView=data;
     show(data);
-    const counts = ['行情 '+(quotes.value || 0)+'/'+data.rows.length];
+    const counts = ['行情 '+(quotes.value?.size || 0)+'/'+data.rows.length];
     if (manual) counts.push('分红记录 '+(plans.value || 0)+'/'+Object.keys(data.dividends || {}).length);
+    if (manual) counts.push('基金净值 '+[data.manualReview.fg,data.manualReview.south].filter(Boolean).length+'/2');
     status.textContent='北京时间 '+chinaStamp().slice(11,19)+' 查询完成 · '+counts.join('，')+
-      ' 项取得数据。未取到的项目沿用上次数据。账本、基金净值及筛选记录来自'+
+      ' 项取得数据。未取到的项目沿用上次数据。账本及筛选记录来自'+
       (snapshotOK?'云端快照 ':'上次快照 ')+displayTime(data.updated)+'。';
   } catch {
     status.textContent='快照加载失败，请从飞书专属入口打开后重试。';
