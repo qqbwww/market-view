@@ -279,4 +279,4 @@ estimate.oninput = () => {
   el('net').textContent = estimate.checkValidity() && gross > fee + entry
     ? '预计转入净额 ' + money(gross-fee-entry) : '请核对本批金额与费用。';
 };
-unlock().then(()=>{el('reload').hidden=false;el('reload').onclick=()=>refresh(true);refresh();setInterval(()=>{if(!document.hidden&&!el('reload').disabled)refresh();},60000);}).catch(e=>el('status').textContent=e.message);
+unlock().then(()=>{initBookSave();el('reload').hidden=false;el('reload').onclick=()=>refresh(true);refresh();setInterval(()=>{if(!document.hidden&&!el('reload').disabled)refresh();},60000);}).catch(e=>el('status').textContent=e.message);

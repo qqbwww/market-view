@@ -8,7 +8,13 @@
 <label>平台预估申购费（元）<input name="entry" type="number" min="0" step="0.01" required></label>
 <output id="net">填入平台预览金额后计算。</output></form><small>预计到账日请在销售平台确认。估算金额不计入资金账。</small></details></article>
 <h2>富国分批换南方</h2><article><p id="bookNote">正在读取换仓账本…</p><div id="batchList"></div>
+<details id="bookAuth"><summary id="authStatus">设置本机写入授权</summary>
+<p>首次使用时，以 qqbwww 身份<a href="https://github.com/settings/personal-access-tokens/new?name=Dividend+Book&amp;issues=write" target="_blank" rel="noopener noreferrer">创建细粒度令牌</a>，仓库仅选 dividend-rotation-watch，Issues 选 Read and write。</p>
+<label>登记令牌<input id="bookToken" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+<label><input id="rememberBook" type="checkbox" style="display:inline"> 在这台私人设备记住授权</label>
+<button id="connectBook" type="button">连接账本</button> <button id="forgetBook" type="button">清除本机授权</button>
+<p id="authMessage" role="status"></p></details>
 <form id="batchForm" hidden><label>选择批次<select name="batch"></select></label><label>登记事项<select name="actionType"></select></label><label>金额（元）<input name="amount" type="number" inputmode="decimal" min="0.01" step=".01" required></label><p id="amountHint"></p>
-<button type="submit">前往确认登记</button><p id="entryHelp"><small>使用自己的 GitHub 账号在私有登记页确认。确认后返回刷新即可查看流水。</small></p></form></article>
+<button type="submit">保存到云端</button><p id="entryHelp" role="status"></p><button id="recheckBook" type="button" hidden>重新核对登记</button></form></article>
 <h2>南方加仓资金分账</h2><article id="funding"></article>
-<h2>南方分档加仓 · 008163</h2><article id="tiers"></article><h2>个股复核价</h2><p>按全年每股含税现金分红除以目标股息率，向下取整到分。新方案进入待复核后，提醒继续使用表中复核价。</p><table><thead><tr><th>标的</th><th>最新价</th><th>复核价 ≤</th><th>还需下跌</th></tr></thead><tbody id="rows"></tbody></table><small>人民币元 · 行情时间均为北京时间。尾盘提醒以云端 14:45 筛选为准。</small><h2>飞书提醒记录</h2><p id="historyNote"></p><ol id="events"></ol></div></main><script src="nav-review.js?v=2"></script><script src="rotation-book.js"></script><script src="app.js?v=book1"></script></html>
+<h2>南方分档加仓 · 008163</h2><article id="tiers"></article><h2>个股复核价</h2><p>按全年每股含税现金分红除以目标股息率，向下取整到分。新方案进入待复核后，提醒继续使用表中复核价。</p><table><thead><tr><th>标的</th><th>最新价</th><th>复核价 ≤</th><th>还需下跌</th></tr></thead><tbody id="rows"></tbody></table><small>人民币元 · 行情时间均为北京时间。尾盘提醒以云端 14:45 筛选为准。</small><h2>飞书提醒记录</h2><p id="historyNote"></p><ol id="events"></ol></div></main><script src="nav-review.js?v=2"></script><script src="rotation-book.js?v=direct1"></script><script src="app.js?v=book2"></script></html>
