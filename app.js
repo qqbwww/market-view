@@ -9,8 +9,8 @@ async function unlock() {
   if(!/^[0-9a-f]{64}$/.test(hash)) throw Error('请从飞书「红利观察台」群打开专属链接。');
   key=await crypto.subtle.importKey('raw',Uint8Array.from(hash.match(/../g),s=>parseInt(s,16)),{name:'AES-GCM'},false,['decrypt']);
 }
-async function snapshot() {
-  const r=await fetch('snapshot.json?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(10000)});
+async function snapshot(file='snapshot.json') {
+  const r=await fetch(file+'?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(10000)});
   if(!r.ok) throw Error('云端快照暂时不可用，请稍后刷新。');
   const data=await r.json();
   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(data.iv)},key,bytes(data.data));
@@ -90,11 +90,12 @@ function showFunding(f, updated) {
   }
   const cash = f.cash_remaining_cents;
   const available = fund => fund.received_cents - fund.spent_cents;
-  const total = cash === null ? null : cash + available(f.bond) + available(f.rotation);
-  panel.append(text('strong',total === null ? '现金余额待同步' : '已确认可用 ' + money(total)),
+  const rotation=fundsInBook();
+  const total = cash === null || !rotation || !bookCurrent ? null : cash + available(f.bond) + rotation.received-rotation.bought;
+  panel.append(text('strong',total === null ? '可用总额待同步' : '已确认可用 ' + money(total)),
     text('p','备用现金 · 计划 ' + money(f.cash_plan_cents) + (cash === null ? '，余额待核实' : '，已用 ' + money(f.cash_plan_cents-cash) + '，剩余 ' + money(cash))),
     text('p','拟转债基 · 计划 ' + money(f.bond.planned_cents) + '，已登记到账 ' + money(f.bond.received_cents) + '，可用 ' + money(available(f.bond))),
-    text('p','富国换仓款 · 已登记到账 ' + money(f.rotation.received_cents) + '，可用 ' + money(available(f.rotation))),
+    text('p', rotation ? '富国换仓款 · 已到账 '+money(rotation.received)+'，已买南方 '+money(rotation.bought)+'，可用 '+money(rotation.received-rotation.bought)+(bookCurrent?'':'（上次账本）') : '富国换仓款 · 等待账本'),
     text('small','富国持仓参考 ' + money(f.rotation.holding_cents) + '（' + f.rotation.holding_date + ' 截图）。可用额仅计已确认余额；现有分档提醒使用备用现金。账面快照 ' + displayTime(updated)));
 }
 
@@ -241,7 +242,7 @@ async function refresh(manual=false) {
   try {
     let data, snapshotOK=true;
     try {
-      data=await snapshot();
+      [data]=await Promise.all([snapshot(),loadBook()]);
       keepNewer(data,lastView);
     } catch {
       if (!lastView) throw Error();
@@ -268,6 +269,9 @@ async function refresh(manual=false) {
     btn.textContent='立即刷新数据';
   }
 }
+el('batchForm').batch.onchange=updateEntryActions;
+el('batchForm').actionType.onchange=updateAmountHint;
+el('batchForm').onsubmit=submitEntry;
 const estimate = el('estimate');
 estimate.onsubmit = event => event.preventDefault();
 estimate.oninput = () => {
