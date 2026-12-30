@@ -98,7 +98,7 @@ function submitEntry(event) {
   const cents=Math.round(form.amount.valueAsNumber*100);
   const batch=action==='create' ? rotationBook.batches.length+1 : selected;
   const command={version:rotationBook.events.length,batch,action,cents};
-  const params=new URLSearchParams({title:'富国换南方 · 资金登记',body:JSON.stringify(command)});
+  const params=new URLSearchParams({title:'富国换南方 · 资金登记',body:'第 '+batch+' 批 · '+actions[action]+' · '+money(cents)+'\n\n'+JSON.stringify(command)});
   window.open('https://github.com/qqbwww/dividend-rotation-watch/issues/new?'+params,'_blank','noopener,noreferrer');
   el('entryHelp').textContent='请在 GitHub 点 Create / 创建以确认。返回后点「立即刷新数据」，以本批流水为准。';
 }
