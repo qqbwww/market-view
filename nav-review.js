@@ -18,7 +18,13 @@ async function fundHistory(code) {
 }
 
 async function marketBars(code, field) {
-  const raw = await reviewJSON('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param='+code+',day,,,165,qfq&t='+Date.now());
+  const path='/appstock/app/fqkline/get?param='+code+',day,,,165,qfq&t='+Date.now();
+  let raw;
+  try {
+    raw=await reviewJSON('https://ifzq.gtimg.cn'+path);
+  } catch {
+    raw=await reviewJSON('https://web.ifzq.gtimg.cn'+path);
+  }
   const rows = raw.data?.[code]?.[field];
   if (!Array.isArray(rows) || rows.some((b,i)=>!Array.isArray(b) || !/^\d{4}-\d{2}-\d{2}$/.test(b[0]) || (i && b[0]<=rows[i-1][0]))) throw Error('交易日期不完整');
   return rows;
