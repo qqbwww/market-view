@@ -133,6 +133,41 @@ function dividendRow(basis) {
   return row;
 }
 
+let decisions=[];
+function renderDecision() {
+  const row=decisions.find(item=>item.day===el('decisionDay').value);
+  const panel=el('decisionRecord');
+  panel.replaceChildren();
+  if (!row) { panel.append(text('p','暂无尾盘判断记录。')); return; }
+  const titles={accepted:'两项达标 · 飞书已接受',below:'筛选完成 · 条件未同时达到',
+    missed:'错过窗口 · 未取得本轮判断',unavailable:'窗口截止 · 缺少有效数据',
+    unconfirmed:'曾触发 · 飞书未确认接收'};
+  panel.append(text('strong',titles[row.status]),text('p','云端记录时间 '+displayTime(row.at)+'（北京时间）'));
+  const r=row.result;
+  if (r) {
+    panel.append(text('p','南方回撤 '+r.drawdown.toFixed(2)+'%（目标 ≥ 5%） · ETF '+r.price.toFixed(3)+' 元，前 120 日高点 '+r.peak.toFixed(3)+' 元。'),
+      text('small','报价 '+displayTime(r.quote_time)),
+      text('p','近 20 日富国 '+r.fg.toFixed(2)+'%，南方 '+r.south.toFixed(2)+'%。富国减南方 '+(r.spread>=0?'+':'')+r.spread.toFixed(2)+' 个百分点（目标 ≥ 0）。'),
+      text('small','共同净值日 '+r.date+' · 富国 '+r.nav.toFixed(4)+' 元 / 南方 '+r.south_nav.toFixed(4)+' 元'));
+  }
+  if (/^\d+$/.test(row.run)) {
+    const link=text('a','查看该次云端运行');
+    link.href='https://github.com/qqbwww/dividend-rotation-watch/actions/runs/'+row.run;
+    link.target='_blank';link.rel='noopener noreferrer';
+    const line=document.createElement('p');
+    line.append(link);panel.append(line);
+  }
+}
+function showDecisions(items) {
+  const selected=el('decisionDay'), previous=selected.value, latest=decisions[0]?.day;
+  decisions=items || [];
+  selected.replaceChildren(...decisions.map(d=>new Option(d.day,d.day)));
+  if (previous!==latest && decisions.some(d=>d.day===previous)) selected.value=previous;
+  selected.disabled=!decisions.length;
+  renderDecision();
+}
+el('decisionDay').onchange=renderDecision;
+
 function show(data) {
   el('rows').replaceChildren();
   for(const s of data.rows.filter(s=>s.target!==null)){
@@ -157,6 +192,7 @@ function show(data) {
     if(s.stamp.slice(0,10)!==plan.date)panel.append(text('small',' 新交易日基准待云端更新，当前为估算。'));
   }else panel.append(text('p','等待有效回撤及预算快照。'));
   showToday(data);
+  showDecisions(data.rotation_history);
   showRotation(r,s,data.manualReview);
   showFunding(data.funding,data.updated);
   el('historyNote').textContent=data.events.length?'仅列飞书接口已接受的策略提醒。':'从本页上线起，暂无已发送的策略提醒。';
